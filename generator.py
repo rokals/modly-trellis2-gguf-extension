@@ -4,7 +4,7 @@ Trellis.2 GGUF extension for Modly.
 Model   : https://huggingface.co/Aero-Ex/Trellis2-GGUF
 Wrapper : https://github.com/Aero-Ex/ComfyUI-Trellis2-GGUF
 
-Generate node : front image (+ optional back image) -> geometry GLB.
+Generate node : front image (+ optional back and side images) -> geometry GLB.
 
 Pipeline stages:
   1. Background removal via rembg
@@ -795,7 +795,7 @@ class Trellis2GGUFGenerator(BaseGenerator):
 
         # --- Pre-process image ---
         self._report(progress_cb, 5, "Removing background...")
-        images = [self._preprocess(data, fg_ratio) for data in (image_bytes, *self._back_image(params))]
+        images = [self._preprocess(data, fg_ratio) for data in (image_bytes, *self._other_images(params))]
         self._check_cancelled(cancel_event)
 
         # --- Run pipeline ---
@@ -895,7 +895,7 @@ class Trellis2GGUFGenerator(BaseGenerator):
         # pressure, corrupting the PyTorch CUDA context for all subsequent calls.
         self._report(progress_cb, 8, "Removing background...")
         images = [self._preprocess(data, fg_ratio, force_cpu=True)
-                  for data in (image_bytes, *self._back_image(params))]
+                  for data in (image_bytes, *self._other_images(params))]
         self._check_cancelled(cancel_event)
 
         # --- Run texture pipeline ---
@@ -1429,24 +1429,32 @@ class Trellis2GGUFGenerator(BaseGenerator):
             return workspace_dir / path[len("/workspace/"):]
         return Path(path) if Path(path).is_absolute() else workspace_dir / path
 
-    def _back_image(self, params: dict) -> list[bytes]:
-        """Content of the image wired to the optional Back input: one item, or none."""
-        paths = params.get("extra_image_paths") or []
-        if not paths:
-            return []
-        path = self._resolve_path(str(paths[0]))
-        if not path.is_file():
-            raise FileNotFoundError(f"Back image not found: {path}")
-        print(f"[Trellis2GGUFGenerator] Back image: {path.name}")
-        return [path.read_bytes()]
+    def _other_images(self, params: dict) -> list[bytes]:
+        """Content of the images wired to Back, Left side and Right side, in this order.
+
+        Modly leaves out the inputs without a wire, so what an image shows is known from its rank only.
+        """
+        paths = [self._resolve_path(str(path)) for path in (params.get("extra_image_paths") or [])[:3]]
+        for name, path in zip(("Back", "Left side", "Right side"), paths):
+            if not path.is_file():
+                raise FileNotFoundError(f"{name} image not found: {path}")
+            print(f"[Trellis2GGUFGenerator] {name} image: {path.name}")
+        images = [path.read_bytes() for path in paths]
+        if len(images) == 2:
+            from PIL import Image as PILImage, ImageOps
+            print("[Trellis2GGUFGenerator] Right side image: mirror of the left one")
+            mirror = io.BytesIO()
+            ImageOps.mirror(PILImage.open(io.BytesIO(images[1])).convert("RGBA")).save(mirror, "PNG")
+            images.append(mirror.getvalue())
+        return images
 
     @staticmethod
     def _blend(images: list, front: int):
-        """Context in which the pipeline uses the back image for the back of the object."""
+        """Context in which each image rules the side of the object that it shows."""
         if len(images) < 2:
             return contextlib.nullcontext()
-        from front_back import front_and_back
-        return front_and_back(front)
+        from views import views
+        return views(len(images), front)
 
     def _preprocess(self, image_bytes: bytes, fg_ratio: float, force_cpu: bool = False):
         """Background removal (rembg) + foreground crop.

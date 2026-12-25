@@ -17,13 +17,18 @@ The workflow above is the recommended starting point. It chains the two nodes ba
 
 ---
 
-### Front and back images
+### Several images
 
-Both nodes have an optional **Back** input (Modly 0.5.0 or later). Without it, the model makes up what the front image
-does not show. Wire the same back image to both nodes.
+Both nodes have optional **Back**, **Left side** and **Right side** inputs (Modly 0.5.0 or later). Without them, the
+model makes up what the front image does not show. Wire the same images to both nodes.
 
-The back image must match the front one: same pose, same size in the frame, same lighting, plain background. The easiest
-way is to generate both side by side in one picture, then to cut it in two. Generation takes about twice as long.
+- Fill the inputs in order: a side image without a Back image would be taken for the back.
+- **Left side** is the side where the character looks to the left of the picture.
+- With no **Right side**, the left one is mirrored.
+
+All images must match: same pose, same size in the frame, same lighting, plain background, camera at the same height
+without perspective. The character must be taller than wide, because each image is scaled to fill the frame. The easiest way is to generate them side by side in one picture, then to cut it. Generation takes
+about as many times longer as there are images: two for a back, four with the sides. Memory use stays the same.
 
 ---
 
@@ -34,7 +39,7 @@ way is to generate both side by side in one picture, then to cut it in two. Gene
 | Parameter | Description | Default |
 |---|---|---|
 | `front` | Input image (any background — it will be removed) | — |
-| `back` | Optional image of the back | — |
+| `back`, `left side`, `right side` | Optional images of the other sides | — |
 | `pipeline` | Quality preset: `fast` (512), `balanced` (1024), `high` (1024 cascade), `ultra` (1536 cascade) | `balanced` |
 | `quantization` | GGUF quant level (Q4_K_M → Q8_0). Lower = less VRAM, less quality | `Q5_K_M` |
 | `ss_steps` | Sparse-structure diffusion steps | `25` |
@@ -51,8 +56,8 @@ way is to generate both side by side in one picture, then to cut it in two. Gene
 |---|---|---|
 | `front` | Same input image used for generation | — |
 | `mesh` | GLB mesh to texture (from Generate Mesh) | — |
-| `back` | Optional image of the back | — |
-| `mesh_front` | Which way the mesh faces, used only with a back image | Generate Mesh's |
+| `back`, `left side`, `right side` | Optional images of the other sides | — |
+| `mesh_front` | Which way the mesh faces, used only with several images | Generate Mesh's |
 | `texture_resolution` | Texture map size in pixels | `1024` |
 | `atlas_size` | UV atlas packing resolution | `2048` |
 | `texture_steps` | Texture diffusion steps | `12` |
