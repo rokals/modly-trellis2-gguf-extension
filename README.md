@@ -17,13 +17,24 @@ The workflow above is the recommended starting point. It chains the two nodes ba
 
 ---
 
+### Front and back images
+
+Both nodes have an optional **Back** input (Modly 0.5.0 or later). Without it, the model makes up what the front image
+does not show. Wire the same back image to both nodes.
+
+The back image must match the front one: same pose, same size in the frame, same lighting, plain background. The easiest
+way is to generate both side by side in one picture, then to cut it in two. Generation takes about twice as long.
+
+---
+
 ## Nodes
 
 ### Generate Mesh
 
 | Parameter | Description | Default |
 |---|---|---|
-| `image` | Input image (any background — it will be removed) | — |
+| `front` | Input image (any background — it will be removed) | — |
+| `back` | Optional image of the back | — |
 | `pipeline` | Quality preset: `fast` (512), `balanced` (1024), `high` (1024 cascade), `ultra` (1536 cascade) | `balanced` |
 | `quantization` | GGUF quant level (Q4_K_M → Q8_0). Lower = less VRAM, less quality | `Q5_K_M` |
 | `ss_steps` | Sparse-structure diffusion steps | `25` |
@@ -38,8 +49,10 @@ The workflow above is the recommended starting point. It chains the two nodes ba
 
 | Parameter | Description | Default |
 |---|---|---|
-| `image` | Same input image used for generation | — |
+| `front` | Same input image used for generation | — |
 | `mesh` | GLB mesh to texture (from Generate Mesh) | — |
+| `back` | Optional image of the back | — |
+| `mesh_front` | Which way the mesh faces, used only with a back image | Generate Mesh's |
 | `texture_resolution` | Texture map size in pixels | `1024` |
 | `atlas_size` | UV atlas packing resolution | `2048` |
 | `texture_steps` | Texture diffusion steps | `12` |

@@ -4,7 +4,7 @@ Trellis.2 GGUF extension for Modly.
 Model   : https://huggingface.co/Aero-Ex/Trellis2-GGUF
 Wrapper : https://github.com/Aero-Ex/ComfyUI-Trellis2-GGUF
 
-Single Generate node : image -> geometry GLB.
+Generate node : front image (+ optional back image) -> geometry GLB.
 
 Pipeline stages:
   1. Background removal via rembg
@@ -16,6 +16,7 @@ Model weights are downloaded once to <models>/trellis2/generate/ and reused.
 """
 from __future__ import annotations
 
+import contextlib
 import io
 import random
 import sys
@@ -794,14 +795,14 @@ class Trellis2GGUFGenerator(BaseGenerator):
 
         # --- Pre-process image ---
         self._report(progress_cb, 5, "Removing background...")
-        image_pil = self._preprocess(image_bytes, fg_ratio)
+        images = [self._preprocess(data, fg_ratio) for data in (image_bytes, *self._back_image(params))]
         self._check_cancelled(cancel_event)
 
         # --- Run pipeline ---
         self._report(progress_cb, 10, "Running Trellis.2 pipeline...")
         stop_evt = threading.Event()
         if progress_cb:
-            total_steps = ss_steps + slat_steps
+            total_steps = (ss_steps + slat_steps) * len(images)
             threading.Thread(
                 target=smooth_progress,
                 args=(progress_cb, 10, 84, "Diffusion stages...", stop_evt, float(max(total_steps, 1))),
@@ -809,9 +810,10 @@ class Trellis2GGUFGenerator(BaseGenerator):
             ).start()
 
         try:
-            with torch.no_grad():
+            # The model puts the front of the object at -Y.
+            with torch.no_grad(), self._blend(images, front=-1):
                 mesh_with_voxel = self._model.run(
-                    image=image_pil,
+                    image=images,
                     seed=seed,
                     pipeline_type=pipeline_type,
                     max_num_tokens=_MAX_NUM_TOKENS,
@@ -878,16 +880,7 @@ class Trellis2GGUFGenerator(BaseGenerator):
         fg_ratio           = float(params.get("foreground_ratio", 0.85))
         seed               = self._resolve_seed(params)
 
-        # Resolve workspace-relative or /workspace/... paths to absolute filesystem paths.
-        # The workflow runner passes a relative path ("Workflows/file.glb") for workspace
-        # meshes; the Generate page UI passes "/workspace/Default/file.glb".
-        # outputs_dir = WORKSPACE_DIR/collection, so its parent is WORKSPACE_DIR.
-        workspace_dir = self.outputs_dir.parent
-        mesh_p = Path(mesh_path)
-        if mesh_path.startswith("/workspace/"):
-            mesh_path = str(workspace_dir / mesh_path[len("/workspace/"):])
-        elif not mesh_p.is_absolute():
-            mesh_path = str(workspace_dir / mesh_path)
+        mesh_path = str(self._resolve_path(mesh_path))
 
         # --- Load input mesh ---
         self._report(progress_cb, 3, "Loading mesh...")
@@ -901,7 +894,8 @@ class Trellis2GGUFGenerator(BaseGenerator):
         # rembg's onnxruntime CUDA provider crashes with error 700 under VRAM
         # pressure, corrupting the PyTorch CUDA context for all subsequent calls.
         self._report(progress_cb, 8, "Removing background...")
-        image_pil = self._preprocess(image_bytes, fg_ratio, force_cpu=True)
+        images = [self._preprocess(data, fg_ratio, force_cpu=True)
+                  for data in (image_bytes, *self._back_image(params))]
         self._check_cancelled(cancel_event)
 
         # --- Run texture pipeline ---
@@ -910,15 +904,17 @@ class Trellis2GGUFGenerator(BaseGenerator):
         if progress_cb:
             threading.Thread(
                 target=smooth_progress,
-                args=(progress_cb, 12, 90, "SLaT texture diffusion...", stop_evt, float(texture_steps)),
+                args=(progress_cb, 12, 90, "SLaT texture diffusion...", stop_evt, float(texture_steps * len(images))),
                 daemon=True,
             ).start()
 
         try:
-            with torch.no_grad():
+            # preprocess_mesh() maps the mesh's -Z, the front of our meshes, to +Y.
+            front = -1 if params.get("mesh_front") == "+z" else 1
+            with torch.no_grad(), self._blend(images, front):
                 out_mesh, _, _ = self._model.texture_mesh(
                     mesh=mesh,
-                    image=image_pil,
+                    image=images,
                     seed=seed,
                     tex_slat_sampler_params={
                         "steps":             texture_steps,
@@ -1420,6 +1416,37 @@ class Trellis2GGUFGenerator(BaseGenerator):
     def _resolve_seed(self, params: dict) -> int:
         seed = int(params.get("seed", -1))
         return random.randint(0, 2**31 - 1) if seed == -1 else seed
+
+    def _resolve_path(self, path: str) -> Path:
+        """Resolve workspace-relative or /workspace/... paths to absolute filesystem paths.
+
+        The workflow runner passes a relative path ("Workflows/file.glb") for workspace
+        meshes; the Generate page UI passes "/workspace/Default/file.glb".
+        outputs_dir = WORKSPACE_DIR/collection, so its parent is WORKSPACE_DIR.
+        """
+        workspace_dir = self.outputs_dir.parent
+        if path.startswith("/workspace/"):
+            return workspace_dir / path[len("/workspace/"):]
+        return Path(path) if Path(path).is_absolute() else workspace_dir / path
+
+    def _back_image(self, params: dict) -> list[bytes]:
+        """Content of the image wired to the optional Back input: one item, or none."""
+        paths = params.get("extra_image_paths") or []
+        if not paths:
+            return []
+        path = self._resolve_path(str(paths[0]))
+        if not path.is_file():
+            raise FileNotFoundError(f"Back image not found: {path}")
+        print(f"[Trellis2GGUFGenerator] Back image: {path.name}")
+        return [path.read_bytes()]
+
+    @staticmethod
+    def _blend(images: list, front: int):
+        """Context in which the pipeline uses the back image for the back of the object."""
+        if len(images) < 2:
+            return contextlib.nullcontext()
+        from front_back import front_and_back
+        return front_and_back(front)
 
     def _preprocess(self, image_bytes: bytes, fg_ratio: float, force_cpu: bool = False):
         """Background removal (rembg) + foreground crop.
