@@ -1467,6 +1467,19 @@ class Trellis2GGUFGenerator(BaseGenerator):
         from views import views
         return views(images, front, shape)
 
+    @staticmethod
+    def _is_cut_out(image) -> bool:
+        """True for an image with a transparent background.
+
+        rembg looks at the colours only. The ones hidden under a transparent background can be anything, the colour of
+        the skin for instance, and then whole parts of the object vanish.
+        """
+        import numpy as np
+        alpha = np.asarray(image.getchannel("A"))
+        clear = alpha < 8
+        edge = np.concatenate([clear[0], clear[-1], clear[:, 0], clear[:, -1]])
+        return bool(edge.mean() > 0.5 and clear.mean() > 0.05 and (alpha > 247).mean() > 0.01)
+
     def _preprocess(self, image_bytes: bytes, fg_ratio: float, force_cpu: bool = False):
         """Background removal (rembg) + foreground crop.
 
@@ -1479,20 +1492,23 @@ class Trellis2GGUFGenerator(BaseGenerator):
 
         image = PILImage.open(io.BytesIO(image_bytes)).convert("RGBA")
 
-        try:
-            import rembg
-            if force_cpu:
-                session = rembg.new_session(providers=["CPUExecutionProvider"])
-                image   = rembg.remove(image, session=session)
-            else:
-                try:
-                    session = rembg.new_session()
-                    image   = rembg.remove(image, session=session)
-                except Exception:
+        if self._is_cut_out(image):
+            print("[Trellis2GGUFGenerator] The image is already cut out: its transparency is kept")
+        else:
+            try:
+                import rembg
+                if force_cpu:
                     session = rembg.new_session(providers=["CPUExecutionProvider"])
                     image   = rembg.remove(image, session=session)
-        except Exception as exc:
-            print(f"[Trellis2GGUFGenerator] Background removal skipped: {exc}")
+                else:
+                    try:
+                        session = rembg.new_session()
+                        image   = rembg.remove(image, session=session)
+                    except Exception:
+                        session = rembg.new_session(providers=["CPUExecutionProvider"])
+                        image   = rembg.remove(image, session=session)
+            except Exception as exc:
+                print(f"[Trellis2GGUFGenerator] Background removal skipped: {exc}")
 
         # Composite on white background
         bg = PILImage.new("RGBA", image.size, (255, 255, 255, 255))

@@ -25,6 +25,7 @@ model makes up what the front image does not show. Wire the same images to both 
 - Fill the inputs in order: a side image without a Back image would be taken for the back.
 - **Left side** is the side where the character looks to the left of the picture.
 - With no **Right side**, the left one is mirrored.
+- An image with a transparent background is used as it is. Any other goes through the automatic background removal.
 - Arms that reach out (T-pose) get their shape from the front image alone, so show the hands clearly there.
 
 All images must match: same pose, same size in the frame, same lighting, plain background, camera at the same height
