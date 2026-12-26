@@ -930,6 +930,7 @@ class Trellis2GGUFGenerator(BaseGenerator):
 
         # Trimesh's PBRMaterial defaults metallicFactor=1.0 which renders black
         # in viewers without IBL. Trellis2 bakes color only, so reset to diffuse.
+        _meshes = []
         try:
             _meshes = list(out_mesh.geometry.values()) if hasattr(out_mesh, 'geometry') else [out_mesh]
             for _m in _meshes:
@@ -941,6 +942,16 @@ class Trellis2GGUFGenerator(BaseGenerator):
                         _mat.roughnessFactor = 0.8
         except Exception:
             pass
+
+        if params.get("match_colours", "yes") == "yes" and len(_meshes) == 1:
+            self._report(progress_cb, 91, "Matching the colours...")
+            try:
+                from match_colours import match_colours
+                gaps = match_colours(_meshes[0], images, front=1 if params.get("mesh_front") == "+z" else -1)
+                print("[Trellis2GGUFGenerator] Colours: " + (f"distance to the images {gaps[0]:.1f} -> {gaps[1]:.1f}"
+                                                             if gaps else "nothing to correct"))
+            except Exception as exc:  # the texture is worth keeping as it is
+                print(f"[Trellis2GGUFGenerator] Colours not matched: {exc}")
 
         # --- Export ---
         self._report(progress_cb, 92, "Exporting textured mesh...")

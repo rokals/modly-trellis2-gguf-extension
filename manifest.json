@@ -4,7 +4,7 @@
   "type": "model",
   "source": "https://huggingface.co/Aero-Ex/Trellis2-GGUF",
   "description": "Aero-Ex Trellis.2 — GGUF quantized image-to-3D model (1–3 B params). Generates a geometry mesh in one pass via sparse structure + shape SLaT. Requires ~6–10 GB VRAM depending on quantization.",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "author": "Lightning Pixel",
   "generator_class": "Trellis2GGUFGenerator",
   "vram_gb": 8,
@@ -261,7 +261,18 @@
             { "value": "-z", "label": "Backwards (Generate Mesh)" },
             { "value": "+z", "label": "Forwards (imported mesh)" }
           ],
-          "tooltip": "Only used with several images. Change it if the back is painted on the front."
+          "tooltip": "Change it if the back is painted on the front, or if the colours come out wrong."
+        },
+        {
+          "id": "match_colours",
+          "label": "Match Colours",
+          "type": "select",
+          "default": "yes",
+          "options": [
+            { "value": "yes", "label": "Yes (recommended)" },
+            { "value": "no", "label": "No" }
+          ],
+          "tooltip": "The model paints a little darker and redder than the images. This brings the colours of the texture back to theirs."
         },
         {
           "id": "seed",

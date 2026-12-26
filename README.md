@@ -30,6 +30,12 @@ All images must match: same pose, same size in the frame, same lighting, plain b
 without perspective. The character must be taller than wide, because each image is scaled to fill the frame. The easiest way is to generate them side by side in one picture, then to cut it. Generation takes
 about as many times longer as there are images: two for a back, four with the sides. Memory use stays the same.
 
+### Match Colours
+
+Trellis.2 paints a little darker and redder than the images. The Texture Mesh node looks at the result from the side of
+each image, and applies to the whole texture the change of colour that brings both closest. It takes a few seconds and no
+VRAM.
+
 ---
 
 ## Nodes
