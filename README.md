@@ -25,7 +25,7 @@ model makes up what the front image does not show. Wire the same images to both 
 - Fill the inputs in order: a side image without a Back image would be taken for the back.
 - **Left side** is the side where the character looks to the left of the picture.
 - With no **Right side**, the left one is mirrored.
-- Arms that reach out (T-pose) follow the front and back images only: from the side, they are seen end-on.
+- Arms that reach out (T-pose) get their shape from the front image alone, so show the hands clearly there.
 
 All images must match: same pose, same size in the frame, same lighting, plain background, camera at the same height
 without perspective. The character must be taller than wide, because each image is scaled to fill the frame. The easiest way is to generate them side by side in one picture, then to cut it. Generation takes

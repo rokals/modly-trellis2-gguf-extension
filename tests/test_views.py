@@ -110,11 +110,16 @@ def test_side_images_leave_the_arms(front):
     parts = torch.stack(views.shares(Sparse(coords, None), 4, front, limbs)).reshape(4, 101, 11)
     assert torch.allclose(parts.sum(dim=0), torch.ones(101, 11))
     assert parts[2:, [0, 5, 95, 100]].max() < 0.01
-    assert parts[:2, 0].sum(dim=0).min() > 0.99
-    assert parts[2:, [41, 59]].sum(dim=0)[:, 5].min() > 0.75
+    assert parts[0, [0, 100]].min() > 0.99
+    # The body itself is blended as if there were no arms rule.
+    plain = torch.stack(views.shares(Sparse(coords, None), 4, front)).reshape(4, 101, 11)
+    assert torch.allclose(parts[:, 45:56], plain[:, 45:56], atol=2e-3)
+    # Colours: the back image paints the back of the arms.
+    colours = torch.stack(views.shares(Sparse(coords, None), 4, front, limbs, shape=False)).reshape(4, 101, 11)
+    assert colours[2:, [0, 100]].max() < 0.01 and colours[1, 0, 0 if front > 0 else 10] > 0.98
 
     dense = torch.stack(views.shares(torch.zeros(1, 4, 32, 32, 32), 4, front, limbs))[:, 0, 0]
-    assert dense[2:, [0, 3, 28, 31]].max() < 0.01
+    assert dense[1:, [0, 3, 28, 31]].max() < 0.01
 
 
 def test_side_images_follow_the_right_arm():

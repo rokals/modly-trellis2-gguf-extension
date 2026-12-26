@@ -911,7 +911,7 @@ class Trellis2GGUFGenerator(BaseGenerator):
         try:
             # preprocess_mesh() maps the mesh's -Z, the front of our meshes, to +Y.
             front = -1 if params.get("mesh_front") == "+z" else 1
-            with torch.no_grad(), self._blend(images, front):
+            with torch.no_grad(), self._blend(images, front, shape=False):
                 out_mesh, _, _ = self._model.texture_mesh(
                     mesh=mesh,
                     image=images,
@@ -1460,12 +1460,12 @@ class Trellis2GGUFGenerator(BaseGenerator):
         return images
 
     @staticmethod
-    def _blend(images: list, front: int):
+    def _blend(images: list, front: int, shape: bool = True):
         """Context in which each image rules the side of the object that it shows."""
         if len(images) < 2:
             return contextlib.nullcontext()
         from views import views
-        return views(images, front)
+        return views(images, front, shape)
 
     def _preprocess(self, image_bytes: bytes, fg_ratio: float, force_cpu: bool = False):
         """Background removal (rembg) + foreground crop.

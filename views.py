@@ -41,7 +41,7 @@ class Limbs:
         mask = np.asarray(picture.convert("RGB")).min(axis=2) < 250   # _preprocess() paints the background white
         rows, columns = np.flatnonzero(mask.any(axis=1)), np.flatnonzero(mask.any(axis=0))
         if not len(rows):
-            self.keep, self.width, self.middle, self.half = torch.ones(BINS), 1.0, 0.0, 1.0
+            self.keep, self.width = torch.ones(BINS), 1.0
             return
         mask = mask[rows[0]:rows[-1] + 1, columns[0]:columns[-1] + 1]
         self.width = mask.shape[1] / max(mask.shape)
@@ -49,8 +49,6 @@ class Limbs:
         height = np.interp(places, np.arange(mask.shape[1]), mask.sum(axis=0))
         share = np.clip((height / height.max() - THIN) / (THICK - THIN), 0, 1)
         share = np.convolve(np.pad(share, 4, "edge"), np.ones(9) / 9, "valid")
-        body = np.flatnonzero(share >= min(0.5, share.max())) / (BINS - 1) * 2 - 1
-        self.middle, self.half = float(body[0] + body[-1]) / 2, max(0.1, float(body[-1] - body[0]) / 2)
         self.keep = torch.tensor(share * share * (3 - 2 * share), dtype=torch.float32)
 
     def __call__(self, right):
@@ -59,8 +57,12 @@ class Limbs:
         return self.keep.to(right.device)[spot]
 
 
-def shares(x_t, count: int, front: int, limbs: Limbs | None = None) -> list[torch.Tensor]:
-    """Share of each image for each voxel. They add up to 1."""
+def shares(x_t, count: int, front: int, limbs: Limbs | None = None, shape: bool = True) -> list[torch.Tensor]:
+    """Share of each image for each voxel. They add up to 1.
+
+    shape: the arms follow the front image alone, because the hands are never drawn at the very same place in the back
+    image, and the average of two hands is a fist. For the colours, the back image keeps the back of the arms.
+    """
     if hasattr(x_t, "coords"):
         # Relative to the size of the object, which is often much smaller than the grid.
         def place(axis):
@@ -72,29 +74,28 @@ def shares(x_t, count: int, front: int, limbs: Limbs | None = None) -> list[torc
         # The object is not known yet: half of the grid stands for its size.
         def place(axis):
             size = x_t.shape[axis + 1]
-            shape = [1] * 5
-            shape[axis + 1] = size
-            return torch.linspace(-1, 1, size, device=x_t.device).reshape(shape)
+            sizes = [1] * 5
+            sizes[axis + 1] = size
+            return torch.linspace(-1, 1, size, device=x_t.device).reshape(sizes)
         whole = place
         reach = whole(WIDTH) / (limbs.width if limbs else 1)
 
         def place(axis):
             return (whole(axis) * 2).clamp(-1, 1)
     across, depth = place(WIDTH), place(DEPTH)
-    if limbs is not None:
-        # The left hand of the character is on the right of the front image. The sides are those of the body, not the hands.
-        right = -front * reach
-        across = -front * ((right - limbs.middle) / limbs.half).clamp(-1, 1)
     scores = [SHARPNESS * (x * across + y * depth) for x, y in directions(count, front)]
     parts = torch.stack(torch.broadcast_tensors(*scores)).softmax(dim=0)
-    if limbs is not None and count > 2:
-        parts = torch.cat([parts[:2], parts[2:] * limbs(right)])
+    if limbs is not None and count > 1:
+        keep = limbs(-front * reach)                  # the left hand of the character is on the right of the image
+        parts = torch.cat([parts[:1 if shape else 2], parts[1 if shape else 2:] * keep])
+        # An arm that is behind the middle of the body has nearly no share of the front image to start from.
+        parts = torch.cat([parts[:1] + (1 - keep) * 1e-3, parts[1:]])
         parts = parts / parts.sum(dim=0)
     return list(parts)
 
 
 @contextmanager
-def views(images: list, front: int):
+def views(images: list, front: int, shape: bool = True):
     """While active, conditionings made of these images are blended by position."""
     from trellis2_gguf.pipelines.samplers.flow_euler import FlowEulerSampler
 
@@ -106,7 +107,7 @@ def views(images: list, front: int):
         first = original(self, model, x_t, t, parts[0], **kwargs)
         if all(torch.equal(parts[0], part) for part in parts[1:]):  # the empty conditioning of the guidance
             return first
-        weights = shares(x_t, count, front, limbs)
+        weights = shares(x_t, count, front, limbs, shape)
         sparse = hasattr(first, "feats")
         total = 0
         # One prediction at a time: more images take more time, not more memory.
