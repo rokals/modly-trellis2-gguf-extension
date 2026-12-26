@@ -1465,7 +1465,7 @@ class Trellis2GGUFGenerator(BaseGenerator):
         if len(images) < 2:
             return contextlib.nullcontext()
         from views import views
-        return views(len(images), front)
+        return views(images, front)
 
     def _preprocess(self, image_bytes: bytes, fg_ratio: float, force_cpu: bool = False):
         """Background removal (rembg) + foreground crop.
